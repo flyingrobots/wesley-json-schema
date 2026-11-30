@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
@@ -48,6 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Refuse a lightweight tag, or one not on main
+        id: sha
         run: |
           set -euo pipefail
           # A checkout of a tag ref can leave refs/tags/<tag> pointing straight at
@@ -69,6 +71,7 @@ jobs:
             echo "${GITHUB_REF_NAME} (${tag_commit}) is not on origin/main."
             exit 1
           fi
+          echo "sha=${tag_commit}" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -119,10 +122,24 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: Checkout the tag
+      - name: Checkout the gated commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+
+      # The owner approves this job some time after the gate. A tag moved in
+      # between would otherwise publish the gated commit while the release
+      # attaches to the moved tag.
+      - name: Refuse a tag moved since the gate
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          now="$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" | cut -f1)"
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::${GITHUB_REF_NAME} now points at '${now}', not the gated commit ${SHA}"
+            exit 1
+          fi
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -202,9 +219,10 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: Checkout the tag
+      - name: Checkout the gated commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
 
       - name: Create the GitHub release from the changelog
