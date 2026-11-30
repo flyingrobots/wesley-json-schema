@@ -69,3 +69,21 @@ fn every_relative_link_in_the_readme_names_a_file_in_the_crate() {
         "README links that crates.io cannot resolve: {broken:?}"
     );
 }
+
+/// The README is also the crate page on crates.io, where a relative `LICENSE` or `NOTICE`
+/// link would resolve against the crate directory and miss the repository's own files, which
+/// the crate only carries as links. Both are therefore absolute links to the repository.
+#[test]
+fn the_readme_links_license_and_notice_absolutely() {
+    let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(crate_dir.join("../../README.md")).expect("readme");
+    for name in ["LICENSE", "NOTICE"] {
+        let link = format!(
+            "[{name}](https://github.com/flyingrobots/wesley-json-schema/blob/main/{name})"
+        );
+        assert!(
+            text.contains(&link),
+            "README lacks the absolute link {link}"
+        );
+    }
+}
